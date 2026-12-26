@@ -25,6 +25,7 @@ from somna.runtime.orchestrator import ParallelVetoOrchestrator
 from somna.runtime.tools import SandboxedToolRegistry
 from somna.runtime.two_phase_commit import TwoPhaseCommitBroker
 from somna.server.observability import JsonAuditLogger
+from somna.server.ui import TEST_CONSOLE_HTML
 from somna.sleep.evaluator import RegressionEvaluator
 from somna.sleep.importer import ColabCandidateImporter
 from somna.sleep.pipeline import SleepConsolidationPipeline
@@ -119,6 +120,15 @@ class SomnaDevServer:
                 return json.loads(raw)
 
             def do_GET(self) -> None:
+                if self.path in {"/", "/index.html"}:
+                    body = TEST_CONSOLE_HTML.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+
                 if self.path == "/health":
                     active = {
                         d: (a.version if (a := app.registry.get_active(d)) else None)
@@ -144,6 +154,10 @@ class SomnaDevServer:
                             "versions": [asdict(v) for v in app.registry.list_versions(d)],
                         }
                     self._send_json(200, {"domains": domains})
+                    return
+
+                if self.path == "/v1/audit":
+                    self._send_json(200, {"events": app.audit.read_events()})
                     return
 
                 self._send_json(404, {"error": f"Unknown route: {self.path}"})

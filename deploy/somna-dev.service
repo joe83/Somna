@@ -1,0 +1,15 @@
+[Unit]
+Description=Somna Personal AI Agent (Dev Server 100.92.14.48)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/somna-dev
+ExecStart=/opt/somna-dev/.venv/bin/somna --config /opt/somna-dev/configs/somna.dev.yaml serve --host 100.92.14.48 --port 8420
+Restart=on-failure
+RestartSec=5
+Environment=SOMNA_ENV=dev
+
+[Install]
+WantedBy=multi-user.target

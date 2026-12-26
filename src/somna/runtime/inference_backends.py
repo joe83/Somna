@@ -145,10 +145,11 @@ class OpenAICompatibleBackend(ModelBackend):
                         if content:
                             loop.call_soon_threadsafe(queue.put_nowait, str(content))
             except Exception as exc:  # pragma: no cover - surfaced to caller
-                if not stop_event.is_set():
+                if not stop_event.is_set() and not loop.is_closed():
                     loop.call_soon_threadsafe(queue.put_nowait, exc)
             finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)
+                if not loop.is_closed():
+                    loop.call_soon_threadsafe(queue.put_nowait, None)
 
         thread = threading.Thread(target=_reader_thread, daemon=True)
         thread.start()
