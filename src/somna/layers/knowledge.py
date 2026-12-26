@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from somna.core.types import ActionDraft, SideEffectLevel
 from somna.layers.base import OptimisticContext
+from somna.layers.router import DomainRouter
 from somna.memory.adapters import AdapterRegistry
 from somna.memory.episodic import EpisodicMemoryStore
 
@@ -21,14 +22,16 @@ class KnowledgeLayer:
         episodic_store: EpisodicMemoryStore,
         registry: AdapterRegistry,
         backend: ModelBackend,
+        router: DomainRouter | None = None,
     ) -> None:
         self._episodic = episodic_store
         self._registry = registry
         self._backend = backend
+        self._router = router or DomainRouter()
 
     def prepare_context(self, ctx: OptimisticContext) -> None:
-        """Mount domain adapter, retrieve episodic memory, and stage requested actions."""
-        domain = ctx.request.domain_hint or "general"
+        """Mount routed domain adapter, retrieve episodic memory, and stage requested actions."""
+        domain = self._router.route(ctx.request.user_input, ctx.request.domain_hint)
 
         # 1. Mount domain LoRA adapter if available (Shared Backbone / Multi-Adapter).
         adapter = self._registry.get_active(domain)

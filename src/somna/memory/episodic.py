@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 
 from somna.core.types import EpisodicRecord, MemoryStatus
+from somna.memory.embeddings import (
+    EmbeddingProvider,
+    HashEmbeddingProvider,
+    cosine_similarity,
+)
 
 
 class EpisodicMemoryStore:
-    """Fast, editable daytime memory store with contradiction deprecation."""
+    """Fast, editable daytime memory store with semantic vector retrieval & contradiction deprecation."""
 
-    def __init__(self, db_path: str | Path = ":memory:") -> None:
+    def __init__(
+        self,
+        db_path: str | Path = ":memory:",
+        embedder: EmbeddingProvider | None = None,
+    ) -> None:
         self._db_path = str(db_path)
+        self._embedder = embedder or HashEmbeddingProvider()
         if self._db_path != ":memory:":
             Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(self._db_path)
@@ -32,10 +43,18 @@ class EpisodicMemoryStore:
                 fact_key TEXT,
                 fact_value TEXT,
                 confidence REAL NOT NULL,
-                status TEXT NOT NULL
+                status TEXT NOT NULL,
+                embedding TEXT
             )
             """
         )
+        # Auto-migrate existing Phase 0/1 databases that lack the embedding column.
+        cols = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(episodic_memory)").fetchall()
+        }
+        if "embedding" not in cols:
+            self._conn.execute("ALTER TABLE episodic_memory ADD COLUMN embedding TEXT")
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_episodic_domain_status "
             "ON episodic_memory (domain, status)"
@@ -66,12 +85,17 @@ class EpisodicMemoryStore:
                 ),
             )
 
+        embed_text = (
+            f"{record.user_input} {record.fact_key or ''} {record.fact_value or ''}".strip()
+        )
+        vector_json = json.dumps(self._embedder.embed(embed_text))
+
         self._conn.execute(
             """
             INSERT INTO episodic_memory (
                 record_id, created_at, domain, user_input, agent_response,
-                fact_key, fact_value, confidence, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                fact_key, fact_value, confidence, status, embedding
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 record.record_id,
@@ -83,6 +107,7 @@ class EpisodicMemoryStore:
                 record.fact_value,
                 record.confidence,
                 record.status.value,
+                vector_json,
             ),
         )
         self._conn.commit()
@@ -93,30 +118,46 @@ class EpisodicMemoryStore:
         query: str,
         domain: str | None = None,
         limit: int = 5,
+        min_score: float = 0.05,
     ) -> list[EpisodicRecord]:
-        """Keyword/recency retrieval (upgraded to vector similarity in Phase 2)."""
-        tokens = [t.strip().lower() for t in query.split() if len(t.strip()) >= 3]
+        """Hybrid semantic cosine-similarity + keyword retrieval over active/consolidated memory."""
         sql = "SELECT * FROM episodic_memory WHERE status IN (?, ?)"
         params: list[object] = [MemoryStatus.ACTIVE.value, MemoryStatus.CONSOLIDATED.value]
         if domain:
             sql += " AND domain = ?"
             params.append(domain)
-        sql += " ORDER BY created_at DESC LIMIT 100"
+        sql += " ORDER BY created_at DESC LIMIT 200"
 
         rows = self._conn.execute(sql, params).fetchall()
-        records = [self._row_to_record(r) for r in rows]
-        if not tokens:
-            return records[:limit]
+        if not rows:
+            return []
 
-        scored: list[tuple[int, EpisodicRecord]] = []
-        for rec in records:
+        query_vec = self._embedder.embed(query)
+        tokens = [t.strip().lower() for t in query.split() if len(t.strip()) >= 3]
+
+        scored: list[tuple[float, EpisodicRecord]] = []
+        for row in rows:
+            rec = self._row_to_record(row)
+            emb_raw = row["embedding"]
+            if emb_raw:
+                rec_vec = json.loads(emb_raw)
+            else:
+                rec_vec = self._embedder.embed(
+                    f"{rec.user_input} {rec.fact_key or ''} {rec.fact_value or ''}"
+                )
+            sem_score = max(0.0, cosine_similarity(query_vec, rec_vec))
+
             haystack = (
                 f"{rec.user_input} {rec.agent_response} "
                 f"{rec.fact_key or ''} {rec.fact_value or ''}"
             ).lower()
-            score = sum(1 for tok in tokens if tok in haystack)
-            if score > 0:
-                scored.append((score, rec))
+            kw_hits = sum(1 for tok in tokens if tok in haystack)
+            kw_score = (kw_hits / len(tokens)) if tokens else 0.0
+
+            combined = 0.70 * sem_score + 0.30 * kw_score
+            if combined >= min_score:
+                scored.append((combined, rec))
+
         scored.sort(key=lambda item: item[0], reverse=True)
         return [rec for _, rec in scored[:limit]]
 

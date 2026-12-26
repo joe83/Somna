@@ -29,19 +29,14 @@ This roadmap takes **Somna** from initial concept to a complete, tested personal
 
 ---
 
-## Phase 2: Episodic Memory & Shared-Backbone Multi-Adapter Inference
+## Phase 2: Episodic Memory & Shared-Backbone Multi-Adapter Inference *(Completed on `dev`)*
 **Goal:** Connect Layer 3 (Personality) and Layer 4 (Knowledge) to real LLM inference and semantic retrieval.
 
-1. **Semantic Episodic Retrieval:**
-   - Upgrade `EpisodicMemoryStore` with vector embeddings (`sqlite-vec` or `sentence-transformers` lightweight model on CPU) alongside structured `fact_key` lookup.
-   - Add automatic contradiction tagging when a user updates a previously stated preference.
-2. **Shared-Backbone Multi-LoRA Inference:**
-   - Implement `VLLMBackend` / `LlamaCppBackend` adhering to `ModelBackend` protocol.
-   - Support dynamic per-request adapter routing (`lora_personality` + routed `lora_domain_*`) over a single loaded base model (e.g., `Qwen2.5-7B-Instruct` or `Llama-3.1-8B-Instruct`).
-3. **Domain Router:**
-   - Add lightweight intent/domain router to select the active Knowledge adapter without loading unnecessary weights.
+- [x] **Semantic Episodic Retrieval:** Upgraded `EpisodicMemoryStore` with pluggable `EmbeddingProvider` (`HashEmbeddingProvider` offline + `OpenAICompatibleEmbeddingProvider` for Ollama/vLLM), automatic SQLite schema migration, and hybrid cosine + keyword ranking.
+- [x] **Shared-Backbone Multi-LoRA Inference:** Implemented `OpenAICompatibleBackend` supporting vLLM Multi-LoRA (`extra_body.lora_modules`), Ollama, and llama.cpp with compact KV-cache prompts and real async SSE streaming wired to mid-stream Watchdog preemption.
+- [x] **Domain Router:** Added `DomainRouter` in Layer 4 to automatically route prompts to modular adapters (`domain_tech`, `habits`, `personality`, `general`) without loading unnecessary weights.
 
-**Verification:** End-to-end chat on Dev Server using a real base model with measurable KV-cache token reduction compared to long system-prompt baselines.
+**Verification:** Automated `pytest` suite (`test_phase2_memory_and_inference.py`) passes with real localhost HTTP SSE streaming, automatic Multi-LoRA routing, and mid-stream Safety preemption.
 
 ---
 

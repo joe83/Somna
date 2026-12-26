@@ -7,6 +7,15 @@ episodic_db_path: data/dev_episodic.sqlite3
 adapter_registry_dir: data/dev_adapters
 allow_destructive_tools: false
 
+inference:
+  provider: mock # Switch to "openai_compatible" when vLLM/Ollama is live on Dev Server
+  base_url: http://100.92.14.48:8000/v1
+  embedding_base_url: http://100.92.14.48:11434/v1
+  embedding_model: nomic-embed-text
+  api_key: local-dev
+  temperature: 0.3
+  max_tokens: 512
+
 sleep:
   replay_ratio: 0.70
   learning_rate: 0.00002
