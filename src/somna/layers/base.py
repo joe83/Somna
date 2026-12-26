@@ -37,3 +37,12 @@ class BaseWatchdogLayer(ABC):
         staged_actions: list[ActionDraft],
     ) -> VetoSignal | None:
         """Inspect generated draft and staged tool calls before final commit."""
+
+    async def inspect_stream_chunk(
+        self,
+        request: TurnRequest,
+        accumulated_text: str,
+        token_index: int,
+    ) -> VetoSignal | None:
+        """Inspect rolling output buffer mid-stream; return VetoSignal to preempt early."""
+        return None

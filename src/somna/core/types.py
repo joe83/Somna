@@ -80,6 +80,19 @@ class ActionDraft:
     side_effect_level: SideEffectLevel
     summary: str
     draft_id: str = field(default_factory=lambda: uuid4().hex[:12])
+    confirmation_token: str | None = None
+
+
+@dataclass(frozen=True)
+class TurnTelemetry:
+    """Latency and memory-wall bandwidth-savings telemetry for one turn."""
+
+    watchdog_ms: float = 0.0
+    optimistic_ms: float = 0.0
+    total_ms: float = 0.0
+    tokens_generated: int = 0
+    veto_token_index: int | None = None
+    estimated_tokens_saved: int = 0
 
 
 @dataclass(frozen=True)
@@ -104,6 +117,7 @@ class OrchestrationResult:
     commit_receipts: tuple[CommitReceipt, ...] = ()
     active_adapters: tuple[str, ...] = ()
     latency_ms: float = 0.0
+    telemetry: TurnTelemetry | None = None
 
 
 @dataclass(frozen=True)

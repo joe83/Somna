@@ -21,6 +21,7 @@ from somna.core.types import (
     SideEffectLevel,
     TrainingSample,
     TurnRequest,
+    TurnTelemetry,
     VetoSignal,
 )
 
@@ -41,6 +42,7 @@ __all__ = [
     "SomnaError",
     "TrainingSample",
     "TurnRequest",
+    "TurnTelemetry",
     "TwoPhaseCommitError",
     "VetoInterruptedError",
     "VetoSignal",

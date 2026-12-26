@@ -26,8 +26,8 @@ class KnowledgeLayer:
         self._registry = registry
         self._backend = backend
 
-    async def prepare_and_draft(self, ctx: OptimisticContext) -> None:
-        """Retrieve relevant episodic facts, mount domain adapter, and draft output."""
+    def prepare_context(self, ctx: OptimisticContext) -> None:
+        """Mount domain adapter, retrieve episodic memory, and stage requested actions."""
         domain = ctx.request.domain_hint or "general"
 
         # 1. Mount domain LoRA adapter if available (Shared Backbone / Multi-Adapter).
@@ -53,10 +53,24 @@ class KnowledgeLayer:
                         staged_action.get("side_effect_level", SideEffectLevel.MUTATING)
                     ),
                     summary=str(staged_action.get("summary", "Staged tool invocation")),
+                    confirmation_token=staged_action.get("confirmation_token"),
                 )
             )
 
-        # 4. Run optimistic generation against the shared model backbone.
+    async def stream_draft(self, ctx: OptimisticContext):
+        """Prepare context and yield tokens from the shared backbone."""
+        self.prepare_context(ctx)
+        async for token in self._backend.generate_stream(
+            prompt=ctx.request.user_input,
+            adapters=ctx.active_adapters,
+            episodic_context=ctx.retrieved_memories,
+            persona_style=ctx.persona_directive,
+        ):
+            yield token
+
+    async def prepare_and_draft(self, ctx: OptimisticContext) -> None:
+        """Retrieve relevant episodic facts, mount domain adapter, and draft output."""
+        self.prepare_context(ctx)
         ctx.draft_response = await self._backend.generate(
             prompt=ctx.request.user_input,
             adapters=ctx.active_adapters,
