@@ -9,3 +9,4 @@ data/
 *.sqlite3
 *.safetensors
 somna.pdf
+somna_repo.zip
