@@ -1,0 +1,22 @@
+# Somna Development Configuration (Dev-First Policy)
+# Never point this file to production servers or live databases.
+
+environment: dev
+base_model: Qwen/Qwen2.5-7B-Instruct
+episodic_db_path: data/dev_episodic.sqlite3
+adapter_registry_dir: data/dev_adapters
+allow_destructive_tools: false
+
+sleep:
+  replay_ratio: 0.70
+  learning_rate: 0.00002
+  epochs: 1
+  lora_rank: 16
+  anchor_lambda: 0.01
+  min_eval_score: 0.80
+  bundle_export_dir: data/sleep_bundles
+
+remote:
+  dev_server_host: 100.92.14.48
+  dev_server_port: 8420
+  colab_worker_mode: bundle_export

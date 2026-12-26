@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "somna"
+version = "0.1.0"
+description = "A Layered, Parallel-Veto Personal AI Agent with Sleep-Consolidated Parametric Memory"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+yaml = ["PyYAML>=6.0"]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "PyYAML>=6.0",
+]
+gpu = [
+    "torch>=2.3",
+    "transformers>=4.44",
+    "peft>=0.12",
+    "datasets>=2.20",
+    "safetensors>=0.4",
+    "accelerate>=0.33",
+]
+
+[project.scripts]
+somna = "somna.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

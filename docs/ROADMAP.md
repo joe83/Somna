@@ -1,0 +1,105 @@
+# Somna — Complete End-to-End Build Roadmap
+
+This roadmap takes **Somna** from initial concept to a complete, tested personal AI agent running on the **Dev Server (`100.92.14.48`)** with **Google Colab GPU** sleep consolidation, culminating in a gated production release.
+
+---
+
+## Phase 0: Foundation, Specs & Code Skeleton *(Current Phase)*
+**Goal:** Establish documentation, architecture contracts, repo layout, and a runnable, tested skeleton.
+
+- [x] Author [WHITEPAPER.md](WHITEPAPER.md) (theory, memory wall, sleep consolidation).
+- [x] Author [BLUEPRINT.md](BLUEPRINT.md) (module contracts, schemas, Dev Server + Colab topology).
+- [x] Author [ROADMAP.md](ROADMAP.md) (complete phased build plan).
+- [x] Scaffold `src/somna/` package, `configs/somna.dev.yaml`, `pyproject.toml`, and `README.md`.
+- [x] Create Google Colab Sleep Worker notebook (`notebooks/somna_sleep_worker_colab.ipynb`).
+- [x] Write and pass baseline `pytest` suite covering Parallel Veto, Two-Phase Commit, Episodic Memory, Sleep Staging/Replay, and Adapter Rollback.
+
+**Exit Criteria:** `pytest` passes 100% locally; `somna demo` and `somna sleep --dry-run` execute cleanly.
+
+---
+
+## Phase 1: Parallel Veto Engine & Two-Phase Commit Hardening
+**Goal:** Make the runtime orchestrator production-grade for real-time streaming and safe tool execution.
+
+1. **Streaming Token Interception:** Extend `ParallelVetoOrchestrator` to stream tokens through a ring buffer while Layer 1 (Safety) inspects rolling chunks.
+2. **Real Watchdog Classifiers:**
+   - Integrate a fast local CPU classifier (e.g., DeBERTa prompt-injection detector or Llama-Guard-3-1B quantized) for Layer 1 & Layer 2.
+   - Add latency telemetry (`watchdog_ms`, `optimistic_ms`, `veto_token_index`, `bandwidth_saved_est`).
+3. **Sandboxed Tool Registry:**
+   - Implement concrete read-only and mutating tools (filesystem sandbox, shell sandbox, calendar/notes mock) wired strictly through `TwoPhaseCommitBroker`.
+   - Enforce policy allowlists per tool and require user confirmation for `destructive` actions.
+
+**Verification:** Automated benchmark showing <15ms added latency on benign prompts and 0% side-effect leakage on adversarial prompt-injection tests.
+
+---
+
+## Phase 2: Episodic Memory & Shared-Backbone Multi-Adapter Inference
+**Goal:** Connect Layer 3 (Personality) and Layer 4 (Knowledge) to real LLM inference and semantic retrieval.
+
+1. **Semantic Episodic Retrieval:**
+   - Upgrade `EpisodicMemoryStore` with vector embeddings (`sqlite-vec` or `sentence-transformers` lightweight model on CPU) alongside structured `fact_key` lookup.
+   - Add automatic contradiction tagging when a user updates a previously stated preference.
+2. **Shared-Backbone Multi-LoRA Inference:**
+   - Implement `VLLMBackend` / `LlamaCppBackend` adhering to `ModelBackend` protocol.
+   - Support dynamic per-request adapter routing (`lora_personality` + routed `lora_domain_*`) over a single loaded base model (e.g., `Qwen2.5-7B-Instruct` or `Llama-3.1-8B-Instruct`).
+3. **Domain Router:**
+   - Add lightweight intent/domain router to select the active Knowledge adapter without loading unnecessary weights.
+
+**Verification:** End-to-end chat on Dev Server using a real base model with measurable KV-cache token reduction compared to long system-prompt baselines.
+
+---
+
+## Phase 3: Sleep Consolidation Pipeline & Google Colab GPU Worker
+**Goal:** Turn daily episodic interactions into real, incrementally trained LoRA adapters.
+
+1. **LLM-Assisted Sleep Staging:**
+   - Replace heuristic-only noise filter with a small judge model pass to classify `active` vs `noise` vs `deprecated` and synthesize high-density `Instruction / Input / Output` pairs.
+2. **Replay Buffer Management:**
+   - Implement stratified Experience Replay (70% historical high-importance samples : 30% new daily samples) per domain.
+3. **Colab GPU Training Loop (`somna_sleep_worker_colab.ipynb`):**
+   - Load Sleep Bundle (Google Drive or authenticated HTTP pull from Dev Server `100.92.14.48`).
+   - Fine-tune target domain adapter using QLoRA (`peft` + `bitsandbytes`), low LR (`1e-5`–`5e-5`), 1–2 epochs, and **L2 Anchor Loss** (`lambda * ||theta - theta_prev||^2`) to prevent catastrophic forgetting.
+   - Export `lora_<domain>_vN.safetensors` + SHA-256 checksum + training metrics.
+
+**Verification:** Complete one full end-to-end sleep cycle on Colab GPU and verify the resulting `.safetensors` adapter loads cleanly into the inference backend.
+
+---
+
+## Phase 4: Automated Regression Gate, Hot-Swap & Rollback
+**Goal:** Guarantee zero silent degradation across sleep cycles.
+
+1. **Curated Regression Benchmark (`eval_suite.json`):**
+   - Build a 30-prompt evaluation suite split across:
+     - *Historical Retention* (must not forget prior personal facts/preferences),
+     - *New Knowledge Acquisition* (must reflect today's consolidated facts),
+     - *Persona & Formatting Stability* (must preserve Layer 3 tone and instruction compliance).
+2. **Automated Judge & Scoring:**
+   - Run exact-match + semantic-similarity + LLM-as-a-judge scoring during the sleep worker's post-training phase.
+3. **Atomic Hot-Swap & Rollback:**
+   - Update `AdapterRegistry` to atomically swap `active_version` only when all category thresholds pass.
+   - Quarantine failed candidates with full diagnostic logs and keep `vN-1` active.
+
+**Verification:** Deliberately poison a daily batch with contradictory/noisy data and confirm the regression gate automatically rejects `vN` and retains `vN-1`.
+
+---
+
+## Phase 5: Dev Server (`100.92.14.48`) Integration & Hardening
+**Goal:** Run Somna continuously as a personal dev agent on `100.92.14.48`.
+
+1. **API & Daemon Layer:**
+   - Expose FastAPI service on `100.92.14.48` (bound to private/Tailscale interface only) for chat, adapter status, and Sleep Bundle export/import.
+2. **Nightly Scheduler:**
+   - Schedule automated Sleep Staging & Bundle Export at idle hours (e.g., 02:00 local time) with notification/trigger for the Colab GPU worker.
+3. **Observability:**
+   - Structured JSON logging for every veto event, 2PC decision, memory write, and sleep cycle score trajectory.
+
+**Verification:** 7-day continuous soak test on Dev Server `100.92.14.48` with nightly sleep cycles and zero unhandled exceptions or regressions.
+
+---
+
+## Phase 6: Production Release Gate *(Requires Explicit User Approval)*
+**Goal:** Promote validated Dev build to personal production usage.
+
+- [ ] Review 7-day soak-test metrics (latency, veto accuracy, memory retention, rollback logs).
+- [ ] Security audit of tool sandbox, credentials, and network bindings.
+- [ ] User explicitly approves promotion from Dev to Production configuration.

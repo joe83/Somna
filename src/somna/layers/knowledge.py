@@ -1,0 +1,65 @@
+"""Layer 4 (Priority 4): Hybrid Knowledge Layer (Episodic DB + Modular Domain LoRA)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from somna.core.types import ActionDraft, SideEffectLevel
+from somna.layers.base import OptimisticContext
+from somna.memory.adapters import AdapterRegistry
+from somna.memory.episodic import EpisodicMemoryStore
+
+if TYPE_CHECKING:
+    from somna.runtime.backend import ModelBackend
+
+
+class KnowledgeLayer:
+    """Combines short-term daytime episodic recall with domain-routed LoRA adapters."""
+
+    def __init__(
+        self,
+        episodic_store: EpisodicMemoryStore,
+        registry: AdapterRegistry,
+        backend: ModelBackend,
+    ) -> None:
+        self._episodic = episodic_store
+        self._registry = registry
+        self._backend = backend
+
+    async def prepare_and_draft(self, ctx: OptimisticContext) -> None:
+        """Retrieve relevant episodic facts, mount domain adapter, and draft output."""
+        domain = ctx.request.domain_hint or "general"
+
+        # 1. Mount domain LoRA adapter if available (Shared Backbone / Multi-Adapter).
+        adapter = self._registry.get_active(domain)
+        if adapter is not None:
+            ctx.active_adapters.append(f"{adapter.domain}:{adapter.version}")
+
+        # 2. Retrieve short-term daytime episodic memory.
+        ctx.retrieved_memories = self._episodic.search(
+            query=ctx.request.user_input,
+            domain=None if domain == "general" else domain,
+            limit=5,
+        )
+
+        # 3. Stage any requested tool actions (Phase 1 of Two-Phase Commit — NO side effects).
+        staged_action = ctx.request.metadata.get("requested_action")
+        if isinstance(staged_action, dict):
+            ctx.staged_actions.append(
+                ActionDraft(
+                    tool_name=str(staged_action["tool_name"]),
+                    arguments=dict(staged_action.get("arguments", {})),
+                    side_effect_level=SideEffectLevel(
+                        staged_action.get("side_effect_level", SideEffectLevel.MUTATING)
+                    ),
+                    summary=str(staged_action.get("summary", "Staged tool invocation")),
+                )
+            )
+
+        # 4. Run optimistic generation against the shared model backbone.
+        ctx.draft_response = await self._backend.generate(
+            prompt=ctx.request.user_input,
+            adapters=ctx.active_adapters,
+            episodic_context=ctx.retrieved_memories,
+            persona_style=ctx.persona_directive,
+        )
