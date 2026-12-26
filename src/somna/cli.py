@@ -17,6 +17,8 @@ from somna.memory.episodic import EpisodicMemoryStore
 from somna.runtime.backend import MockModelBackend
 from somna.runtime.orchestrator import ParallelVetoOrchestrator
 from somna.runtime.two_phase_commit import TwoPhaseCommitBroker
+from somna.server.app import SomnaDevServer
+from somna.sleep.importer import ColabCandidateImporter
 from somna.sleep.pipeline import SleepConsolidationPipeline
 from somna.sleep.trainer import ColabBundleExporter, LocalMockTrainer
 
@@ -125,6 +127,28 @@ def _list_adapters(cfg: SomnaConfig) -> None:
             )
 
 
+def _import_colab_receipt(cfg: SomnaConfig, receipt_path: str) -> None:
+    registry = AdapterRegistry(cfg.adapter_registry_dir)
+    importer = ColabCandidateImporter(registry)
+    report = importer.import_from_receipt(receipt_path)
+    print("=== Somna Colab Candidate Import ===")
+    print(f"Domain:     {report.domain}")
+    print(f"Bundle ID:  {report.bundle_id}")
+    print(f"Candidate:  {report.candidate_version}")
+    print(f"Eval Score: {report.eval_score:.2f}")
+    print(f"Promoted:   {report.promoted}")
+    print(f"Reason:     {report.reason}")
+
+
+def _rollback_adapter(cfg: SomnaConfig, domain: str) -> None:
+    registry = AdapterRegistry(cfg.adapter_registry_dir)
+    rolled = registry.rollback(domain)
+    if rolled is None:
+        print(f"No archived adapter available to roll back for domain '{domain}'.")
+        return
+    print(f"Rolled back '{domain}' to active version: {rolled.version}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="somna", description="Somna Personal AI Agent CLI")
     parser.add_argument("--config", default=None, help="Path to YAML config file")
@@ -132,26 +156,49 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("demo", help="Run parallel-veto & two-phase commit demonstration")
 
-    sleep_cmd = sub.add_parser("sleep", help="Run one Sleep Consolidation cycle")
+    serve_cmd = sub.add_parser("serve", help="Start Somna Dev Server HTTP/JSON API")
+    serve_cmd.add_argument("--host", default=None, help="Bind host (defaults to 127.0.0.1)")
+    serve_cmd.add_argument("--port", type=int, default=None, help="Bind port (defaults to config)")
+
+    sleep_cmd = sub.add_parser("sleep", help="Run Sleep Consolidation or import Colab candidate")
     sleep_cmd.add_argument("--domain", default="domain_tech", help="Target adapter domain")
     sleep_cmd.add_argument(
         "--export-colab",
         action="store_true",
         help="Export a Sleep Bundle for the Google Colab GPU worker instead of mock training",
     )
+    sleep_cmd.add_argument(
+        "--import-receipt",
+        default=None,
+        help="Import and verify a candidate_receipt.json returned from Google Colab",
+    )
 
-    adapters_cmd = sub.add_parser("adapters", help="Inspect versioned LoRA adapters")
-    adapters_cmd.add_argument("action", choices=["list"], default="list", nargs="?")
+    adapters_cmd = sub.add_parser("adapters", help="Inspect or roll back versioned LoRA adapters")
+    adapters_cmd.add_argument("action", choices=["list", "rollback"], default="list", nargs="?")
+    adapters_cmd.add_argument("--domain", default="domain_tech", help="Domain for rollback")
 
     args = parser.parse_args(argv)
     cfg = _load_config(args.config)
 
     if args.command == "demo":
         asyncio.run(_run_demo(cfg))
+    elif args.command == "serve":
+        server = SomnaDevServer(
+            config=cfg,
+            host=args.host or "127.0.0.1",
+            port=args.port or cfg.remote.dev_server_port,
+        )
+        server.serve_forever()
     elif args.command == "sleep":
-        _run_sleep(cfg, domain=args.domain, export_colab=args.export_colab)
+        if args.import_receipt:
+            _import_colab_receipt(cfg, args.import_receipt)
+        else:
+            _run_sleep(cfg, domain=args.domain, export_colab=args.export_colab)
     elif args.command == "adapters":
-        _list_adapters(cfg)
+        if args.action == "rollback":
+            _rollback_adapter(cfg, args.domain)
+        else:
+            _list_adapters(cfg)
     return 0
 
 

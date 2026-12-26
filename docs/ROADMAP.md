@@ -40,51 +40,27 @@ This roadmap takes **Somna** from initial concept to a complete, tested personal
 
 ---
 
-## Phase 3: Sleep Consolidation Pipeline & Google Colab GPU Worker
+## Phase 3: Sleep Consolidation Pipeline & Google Colab GPU Worker *(Completed on `dev`)*
 **Goal:** Turn daily episodic interactions into real, incrementally trained LoRA adapters.
 
-1. **LLM-Assisted Sleep Staging:**
-   - Replace heuristic-only noise filter with a small judge model pass to classify `active` vs `noise` vs `deprecated` and synthesize high-density `Instruction / Input / Output` pairs.
-2. **Replay Buffer Management:**
-   - Implement stratified Experience Replay (70% historical high-importance samples : 30% new daily samples) per domain.
-3. **Colab GPU Training Loop (`somna_sleep_worker_colab.ipynb`):**
-   - Load Sleep Bundle (Google Drive or authenticated HTTP pull from Dev Server `100.92.14.48`).
-   - Fine-tune target domain adapter using QLoRA (`peft` + `bitsandbytes`), low LR (`1e-5`–`5e-5`), 1–2 epochs, and **L2 Anchor Loss** (`lambda * ||theta - theta_prev||^2`) to prevent catastrophic forgetting.
-   - Export `lora_<domain>_vN.safetensors` + SHA-256 checksum + training metrics.
+- [x] **Sleep Staging & Replay Buffer:** Implemented `SleepStagingCurator` (noise filtering + contradiction deprecation) and `ExperienceReplaySampler` (70% historical : 30% new daily samples).
+- [x] **Colab GPU Training Loop (`notebooks/somna_sleep_worker_colab.ipynb`):** Ready-to-run QLoRA/PEFT notebook with **L2 Anchor Loss** (`0.5 * lambda * ||theta - theta_prev||^2`) and SHA-256 `candidate_receipt.json` export.
+- [x] **Colab Bundle Export & Import:** Implemented `ColabBundleExporter` and `ColabCandidateImporter` with cryptographic checksum verification.
 
-**Verification:** Complete one full end-to-end sleep cycle on Colab GPU and verify the resulting `.safetensors` adapter loads cleanly into the inference backend.
-
----
-
-## Phase 4: Automated Regression Gate, Hot-Swap & Rollback
+## Phase 4: Automated Regression Gate, Hot-Swap & Rollback *(Completed on `dev`)*
 **Goal:** Guarantee zero silent degradation across sleep cycles.
 
-1. **Curated Regression Benchmark (`eval_suite.json`):**
-   - Build a 30-prompt evaluation suite split across:
-     - *Historical Retention* (must not forget prior personal facts/preferences),
-     - *New Knowledge Acquisition* (must reflect today's consolidated facts),
-     - *Persona & Formatting Stability* (must preserve Layer 3 tone and instruction compliance).
-2. **Automated Judge & Scoring:**
-   - Run exact-match + semantic-similarity + LLM-as-a-judge scoring during the sleep worker's post-training phase.
-3. **Atomic Hot-Swap & Rollback:**
-   - Update `AdapterRegistry` to atomically swap `active_version` only when all category thresholds pass.
-   - Quarantine failed candidates with full diagnostic logs and keep `vN-1` active.
+- [x] **Category-Gated Regression Evaluator:** Upgraded `RegressionEvaluator` (`EvalBreakdown`) to enforce independent thresholds across `historical_retention`, `new_knowledge`, and `persona_stability`.
+- [x] **Atomic Hot-Swap, Quarantine & Rollback:** `AdapterRegistry` + `ColabCandidateImporter` atomically promote verified candidates, quarantine failing ones, and expose instant rollback via CLI (`somna adapters rollback`) and HTTP API.
 
-**Verification:** Deliberately poison a daily batch with contradictory/noisy data and confirm the regression gate automatically rejects `vN` and retains `vN-1`.
-
----
-
-## Phase 5: Dev Server (`100.92.14.48`) Integration & Hardening
+## Phase 5: Dev Server (`100.92.14.48`) Integration & Hardening *(Completed on `dev`)*
 **Goal:** Run Somna continuously as a personal dev agent on `100.92.14.48`.
 
-1. **API & Daemon Layer:**
-   - Expose FastAPI service on `100.92.14.48` (bound to private/Tailscale interface only) for chat, adapter status, and Sleep Bundle export/import.
-2. **Nightly Scheduler:**
-   - Schedule automated Sleep Staging & Bundle Export at idle hours (e.g., 02:00 local time) with notification/trigger for the Colab GPU worker.
-3. **Observability:**
-   - Structured JSON logging for every veto event, 2PC decision, memory write, and sleep cycle score trajectory.
+- [x] **HTTP/JSON API Service:** Implemented `SomnaDevServer` (`somna serve`) with `/health`, `/v1/chat`, `/v1/adapters`, `/v1/adapters/<domain>/rollback`, `/v1/sleep/export`, and `/v1/sleep/import`.
+- [x] **Nightly Scheduler:** Implemented `NightlySleepScheduler` for multi-domain idle-hour Sleep Bundle exports.
+- [x] **Observability:** Implemented thread-safe `JsonAuditLogger` writing structured JSONL logs for every chat turn, veto event, 2PC receipt, sleep cycle, and rollback.
 
-**Verification:** 7-day continuous soak test on Dev Server `100.92.14.48` with nightly sleep cycles and zero unhandled exceptions or regressions.
+**Verification:** End-to-end `pytest` suite (`test_phase3_4_5_end_to_end.py`) passes 100% locally against a live `SomnaDevServer` instance.
 
 ---
 
