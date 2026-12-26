@@ -63,11 +63,15 @@ class NativePyTorchBackend(ModelBackend):
         if self._tokenizer.pad_token is None:
             self._tokenizer.pad_token = self._tokenizer.eos_token
 
-        kwargs: dict[str, Any] = {"device_map": "auto"}
+        kwargs: dict[str, Any] = {
+            "device_map": "auto",
+            "low_cpu_mem_usage": True,
+        }
         if self._load_in_4bit and torch.cuda.is_available():
             kwargs["quantization_config"] = BitsAndBytesConfig(
                 load_in_4bit=True,
                 bnb_4bit_quant_type="nf4",
+                bnb_4bit_use_double_quant=True,
                 bnb_4bit_compute_dtype=(
                     torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
                 ),
