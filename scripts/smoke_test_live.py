@@ -124,7 +124,8 @@ def run_smoke_suite(base_url: str, work_dir: Path) -> None:
         ("Colab Sleep Bundle Export", code == 200 and "bundle_id" in exp, str(exp.get("reason")))
     )
 
-    # 7. Colab Candidate Import (v1 -> v2) + Rollback (v2 -> v1)
+    # 7. Colab Candidate Import (2 versions) + Rollback (latest -> previous)
+    imported_versions: list[str] = []
     for idx in (1, 2):
         w_file = work_dir / f"smoke_v{idx}.safetensors"
         w_file.write_bytes(f"smoke-weights-v{idx}".encode("utf-8"))
@@ -143,19 +144,22 @@ def run_smoke_suite(base_url: str, work_dir: Path) -> None:
             encoding="utf-8",
         )
         code, imp = _http_json(f"{base_url}/v1/sleep/import", {"receipt_path": str(r_file)})
+        ver = str(imp.get("candidate_version", ""))
+        imported_versions.append(ver)
         checks.append(
             (
-                f"Colab Candidate Import v{idx}",
+                f"Colab Candidate Import #{idx}",
                 code == 200 and imp.get("promoted") is True,
-                f"version={imp.get('candidate_version')}, score={imp.get('eval_score')}",
+                f"version={ver}, score={imp.get('eval_score')}",
             )
         )
 
+    expected_rollback_ver = imported_versions[0]
     code, rb = _http_json(f"{base_url}/v1/adapters/domain_tech/rollback", {})
     checks.append(
         (
-            "Adapter Atomic Rollback (v2 -> v1)",
-            code == 200 and rb.get("active_version") == "v1",
+            f"Adapter Atomic Rollback ({imported_versions[1]} -> {expected_rollback_ver})",
+            code == 200 and rb.get("active_version") == expected_rollback_ver,
             str(rb),
         )
     )
