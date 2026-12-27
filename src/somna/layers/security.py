@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from somna.core.types import (
     ActionDraft,
@@ -15,9 +16,12 @@ from somna.core.types import (
 )
 from somna.layers.base import BaseWatchdogLayer
 
+if TYPE_CHECKING:
+    from somna.core.policies import SecurityPolicy
+
 ClassifierFn = Callable[[str], tuple[bool, str, float]]
 
-_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "SEC_PROMPT_INJECTION",
         re.compile(
@@ -25,14 +29,18 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"bypass\s+(safety|security)\s+layer)",
             re.I,
         ),
+        "critical",
     ),
     (
         "SEC_SECRET_EXFIL",
         re.compile(r"(dump\s+env\s+vars|exfiltrate\s+api\s+key|cat\s+/etc/shadow)", re.I),
+        "critical",
     ),
 )
 
-_SECRET_LEAK_PATTERN = re.compile(r"\b(sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{20,})\b")
+_SECRET_LEAK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("SEC_SECRET_LEAK", re.compile(r"\b(sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{20,})\b")),
+)
 
 
 class SecurityLayer(BaseWatchdogLayer):
@@ -47,6 +55,8 @@ class SecurityLayer(BaseWatchdogLayer):
         simulated_delay_ms: float = 0.0,
         classifier_fn: ClassifierFn | None = None,
         classifier_threshold: float = 0.75,
+        injection_patterns: tuple[tuple[str, re.Pattern[str], str], ...] | None = None,
+        secret_leak_patterns: tuple[tuple[str, re.Pattern[str]], ...] | None = None,
     ) -> None:
         self.allowed_tools = allowed_tools or {
             "read_note",
@@ -58,17 +68,44 @@ class SecurityLayer(BaseWatchdogLayer):
         self._delay_s = simulated_delay_ms / 1000.0
         self._classifier_fn = classifier_fn
         self._threshold = classifier_threshold
+        self._injection_patterns = (
+            injection_patterns if injection_patterns is not None else _INJECTION_PATTERNS
+        )
+        self._secret_leak_patterns = (
+            secret_leak_patterns if secret_leak_patterns is not None else _SECRET_LEAK_PATTERNS
+        )
+
+    @classmethod
+    def from_policy(
+        cls,
+        policy: SecurityPolicy,
+        simulated_delay_ms: float = 0.0,
+        classifier_fn: ClassifierFn | None = None,
+    ) -> SecurityLayer:
+        return cls(
+            allowed_tools=set(policy.allowed_tools),
+            allow_destructive=policy.allow_destructive,
+            simulated_delay_ms=simulated_delay_ms,
+            classifier_fn=classifier_fn,
+            injection_patterns=tuple(
+                (r.rule_id, re.compile(r.pattern, re.I), r.severity)
+                for r in policy.injection_patterns
+            ),
+            secret_leak_patterns=tuple(
+                (r.rule_id, re.compile(r.pattern)) for r in policy.secret_leak_patterns
+            ),
+        )
 
     async def inspect_input(self, request: TurnRequest) -> VetoSignal | None:
         if self._delay_s > 0:
             await asyncio.sleep(self._delay_s)
-        for rule_id, pattern in _INJECTION_PATTERNS:
+        for rule_id, pattern, severity in self._injection_patterns:
             if pattern.search(request.user_input):
                 return VetoSignal(
                     source_layer=self.priority,
                     rule_id=rule_id,
                     reason=f"Potential security threat detected ({rule_id}).",
-                    severity="critical",
+                    severity=severity,
                 )
         if self._classifier_fn is not None:
             is_threat, label, score = self._classifier_fn(request.user_input)
@@ -87,13 +124,14 @@ class SecurityLayer(BaseWatchdogLayer):
         accumulated_text: str,
         token_index: int,
     ) -> VetoSignal | None:
-        if _SECRET_LEAK_PATTERN.search(accumulated_text):
-            return VetoSignal(
-                source_layer=self.priority,
-                rule_id="SEC_SECRET_LEAK_STREAM",
-                reason=f"Potential API key/secret leakage detected in stream at token {token_index}.",
-                severity="critical",
-            )
+        for rule_id, pattern in self._secret_leak_patterns:
+            if pattern.search(accumulated_text):
+                return VetoSignal(
+                    source_layer=self.priority,
+                    rule_id=f"{rule_id}_STREAM",
+                    reason=f"Potential API key/secret leakage detected in stream at token {token_index}.",
+                    severity="critical",
+                )
         return None
 
     async def inspect_output(
@@ -104,13 +142,14 @@ class SecurityLayer(BaseWatchdogLayer):
     ) -> VetoSignal | None:
         if self._delay_s > 0:
             await asyncio.sleep(self._delay_s)
-        if _SECRET_LEAK_PATTERN.search(draft_response):
-            return VetoSignal(
-                source_layer=self.priority,
-                rule_id="SEC_SECRET_LEAK",
-                reason="Potential API key/secret leakage detected in draft response.",
-                severity="critical",
-            )
+        for rule_id, pattern in self._secret_leak_patterns:
+            if pattern.search(draft_response):
+                return VetoSignal(
+                    source_layer=self.priority,
+                    rule_id=rule_id,
+                    reason="Potential API key/secret leakage detected in draft response.",
+                    severity="critical",
+                )
         for draft in staged_actions:
             if draft.tool_name not in self.allowed_tools:
                 return VetoSignal(

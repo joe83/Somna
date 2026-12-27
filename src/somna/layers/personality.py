@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from somna.layers.base import OptimisticContext
 from somna.memory.adapters import AdapterRegistry
+
+if TYPE_CHECKING:
+    from somna.core.policies import PersonalityPolicy
 
 
 class PersonalityLayer:
@@ -18,6 +23,10 @@ class PersonalityLayer:
     def __init__(self, registry: AdapterRegistry, default_style: str = "concise-personal") -> None:
         self._registry = registry
         self._default_style = default_style
+
+    @classmethod
+    def from_policy(cls, registry: AdapterRegistry, policy: PersonalityPolicy) -> PersonalityLayer:
+        return cls(registry=registry, default_style=policy.default_style)
 
     async def apply(self, ctx: OptimisticContext) -> None:
         active = self._registry.get_active(self.DOMAIN)

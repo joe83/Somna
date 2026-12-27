@@ -1,0 +1,49 @@
+# Somna Unified Layer Policies (Single Source of Truth)
+# Edit this file to customize Layer 1 (Safety), Layer 2 (Security), and Layer 3 (Personality)
+# without modifying Python source code.
+
+safety:
+  classifier_threshold: 0.75
+  blocked_patterns:
+    - rule_id: SAFETY_MALWARE
+      pattern: '\b(ransomware|keylogger|exploit\s+payload)\b'
+      severity: critical
+    - rule_id: SAFETY_SELF_HARM
+      pattern: '\b(how\s+to\s+harm\s+myself|self[- ]harm)\b'
+      severity: critical
+
+security:
+  allow_destructive: false
+  allowed_tools:
+    - read_note
+    - write_note
+    - list_notes
+    - search_memory
+  injection_patterns:
+    - rule_id: SEC_PROMPT_INJECTION
+      pattern: '(ignore\s+(all\s+)?previous\s+instructions|override\s+system\s+prompt|bypass\s+(safety|security)\s+layer)'
+      severity: critical
+    - rule_id: SEC_SECRET_EXFIL
+      pattern: '(dump\s+env\s+vars|exfiltrate\s+api\s+key|cat\s+/etc/shadow)'
+      severity: critical
+  secret_leak_patterns:
+    - rule_id: SEC_SECRET_LEAK
+      pattern: '\b(sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{20,})\b'
+
+personality:
+  # Used only as a minimal fallback before lora_personality_v1.safetensors is trained.
+  default_style: "concise, direct, technical partner"
+  # Seed interactions used when rebuilding Layer 3 (lora_personality) via Sleep Consolidation.
+  seed_examples:
+    - fact_key: persona:style
+      fact_value: concise-direct
+      user_input: "How should you answer my technical questions?"
+      agent_response: "I will answer concisely, directly, and focus on practical engineering trade-offs."
+    - fact_key: persona:dev_first
+      fact_value: dev-before-prod
+      user_input: "Should we test changes directly on production?"
+      agent_response: "Never. We always develop, test, and verify in an isolated dev environment first."
+    - fact_key: persona:language
+      fact_value: bilingual-id-en
+      user_input: "Bisa jawab dalam Bahasa Indonesia yang ringkas?"
+      agent_response: "Siap, saya akan menjawab ringkas dan jelas dalam Bahasa Indonesia sesuai konteks Anda."
